@@ -4,7 +4,7 @@ Repository indipendente per analisi tecnica e modelli di segnalazione su iShares
 
 ## Componenti
 - `index.html`: dashboard interattiva con candele OHLC, Heikin Ashi T3, Donchian 20, KAMA, medie mobili, RSI e segnali.
-- `update_iwmo.py`: download Yahoo Finance e calcolo indicatori / modelli.
+- `update_iwmo.py`: download Yahoo Finance, indicatori e modello predittivo basato su analogie storiche.
 - `iwmo_research.json`: dati OHLC, indicatori, segnali, score e metriche di backtest.
 - `.github/workflows/update.yml`: aggiornamento automatico alle 11:00 e 23:00 Europe/Rome (schedule GitHub best-effort; workflow_dispatch disponibile).
 
@@ -15,6 +15,14 @@ Repository indipendente per analisi tecnica e modelli di segnalazione su iShares
 4. MACD 12/26/9.
 5. Breakout Donchian 20.
 6. Score composito (pesi: trend 30%, momentum 25%, KAMA 20%, MACD 15%, RSI sopra 50 10%).
+7. **Modello predittivo KNN analogico**: stima rendimento atteso e probabilità positiva a 5, 10 e 20 sedute usando analogie storiche vicine, con pesi inversi alla distanza. Le variabili includono momentum su più finestre, volatilità, RSI, distanza dalla KAMA, struttura MA38/MA200 e posizione nel canale Donchian.
+
+## Validazione del modello predittivo
+- Walk-forward settimanale: ogni previsione usa soltanto etichette storiche il cui intero orizzonte futuro era già concluso alla data di previsione.
+- Finestra di addestramento massima: 1.260 sedute; 60 analogie più vicine; minimo 80 osservazioni storiche eleggibili.
+- Orizzonti separati: 5, 10 e 20 sedute.
+- Metriche pubblicate: accuratezza direzionale, Brier score, correlazione tra rendimento previsto e realizzato, rendimento medio realizzato e tasso storico di sedute positive.
+- Le previsioni non sono considerate operative finché non mostrano stabilità fuori campione, confronto con il semplice tasso storico positivo e robustezza a costi e regimi differenti. Il KNN è un primo benchmark predittivo, non una promessa di capacità anticipatoria.
 
 Soglie score: BUY >=75; ACCUMULA >=60; MANTIENI >=45; RIDUCI >=30; VENDI <30.
 
