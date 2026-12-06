@@ -47,6 +47,7 @@ def calc_stats(ret, position):
 
 
 # Predictive layer: historical analogues, with strict as-of-date training.
+# Predictive engine version: analogue model v1
 PRED_FEATURES = ["ret5","ret20","ret63","ret126","vol20","rsi14","kama_gap","ma_gap","donchian_pos"]
 
 def predictive_features(df):
