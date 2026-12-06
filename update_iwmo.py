@@ -176,7 +176,12 @@ def main():
         item={"date":ix.strftime("%Y-%m-%d")}
         for col in cols:
             val=row[col]
-            item[col.lower()]=None if pd.isna(val) or not np.isfinite(float(val)) else (round(float(val),4) if col!="Volume" else int(val))
+            if col=="decision":
+                item[col.lower()]=str(val)
+            elif pd.isna(val) or not np.isfinite(float(val)):
+                item[col.lower()]=None
+            else:
+                item[col.lower()]=int(val) if col=="Volume" else round(float(val),4)
         item["trend_signal"]=int(row.trend_signal); item["momentum_signal"]=int(row.momentum_signal)
         item["kama_signal"]=int(row.kama_signal); item["macd_signal_flag"]=int(row.macd_signal_flag)
         item["breakout_signal"]=int(row.breakout_signal); item["kamal5_signal"]=str(row.kamal5_signal)
