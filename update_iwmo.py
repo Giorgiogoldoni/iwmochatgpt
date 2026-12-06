@@ -181,26 +181,48 @@ def main():
     df.loc[~valid,"decision"]="N/D"
     # Conservative long-only backtests. Signals formed at close, applied from next session.
     ret=c.pct_change()
-    # KAMAL5: enter on close above the previous five-session high; exit
-    # on close below the previous five-session low. Hold between events.
-    # Signals are formed at close and applied from the following session.
-    k5_events=np.where(df.kamal5_buy,1,np.where(df.kamal5_sell,-1,0))
-    k5_state=[]; state=0
-    for event in k5_events:
-        if event==1: state=1
-        elif event==-1: state=0
-        k5_state.append(float(state))
-    k5_position=pd.Series(k5_state,index=df.index)
+    # Stand-alone Donchian-style breakout systems: no trend/KAMA/score filters.
+    # A close breakout is acted on from the next session; state persists until
+    # the opposite breakout. Compare 5/10/20 sessions without parameter fitting.
+    def breakout_position(window):
+        buy=c>h.shift(1).rolling(window).max()
+        sell=c<l.shift(1).rolling(window).min()
+        events=np.where(buy,1,np.where(sell,-1,0))
+        state=0; values=[]
+        for event in events:
+            if event==1: state=1
+            elif event==-1: state=0
+            values.append(float(state))
+        return pd.Series(values,index=df.index),buy,sell
+
+    k5_position,k5_buy,k5_sell=breakout_position(5)
+    k10_position,k10_buy,k10_sell=breakout_position(10)
+    k20_position,k20_buy,k20_sell=breakout_position(20)
+    df["kamal5_buy"]=k5_buy; df["kamal5_sell"]=k5_sell
+    df["kamal5_signal"]=np.where(k5_buy,"BUY",np.where(k5_sell,"SELL",""))
     positions={
       "Trend MA38/200":df.trend_signal.astype(float),
       "Momentum ROC63/126":df.momentum_signal.astype(float),
       "KAMA Fast/Slow":df.kama_signal.astype(float),
       "KAMAL5 breakout 5":k5_position,
+      "Breakout 10":k10_position,
+      "Donchian breakout 20":k20_position,
       "Composite score >=60":(df.score>=60).astype(float)
     }
     stats={name:calc_stats(ret,pos) for name,pos in positions.items()}
-    # Sensitivity to realistic friction: 5 bps on each entry/exit execution.
-    stats["KAMAL5 breakout 5"]["net_5bps"] = calc_stats(ret,k5_position,cost_bps=5)
+    # Friction sensitivity, charged per entry and exit execution.
+    cost_sensitivity={str(bps):calc_stats(ret,k5_position,cost_bps=bps) for bps in [0,5,10,20]}
+    stats["KAMAL5 breakout 5"]["net_5bps"] = cost_sensitivity["5"]
+    # Fixed-rule chronological robustness split; no parameter optimization.
+    split=int(len(df)*0.70)
+    k5_daily=ret.fillna(0)*k5_position.shift(1).fillna(0)
+    robustness={
+      "split_date":df.index[split].strftime("%Y-%m-%d"),
+      "first_70pct":calc_stats(ret.iloc[:split],k5_position.iloc[:split],cost_bps=5),
+      "last_30pct":calc_stats(ret.iloc[split:],k5_position.iloc[split:],cost_bps=5),
+      "cost_sensitivity_5bps_per_execution":cost_sensitivity,
+      "comparison_note":"Fixed 5/10/20-session breakout rules; no parameter fitting. Signal at close, execution next session."
+    }
     buyhold=calc_stats(ret,pd.Series(1.0,index=df.index))
     last=df.iloc[-1]
     prediction=predictive_layer(df)
@@ -222,7 +244,7 @@ def main():
         records.append(item)
     now=datetime.now(ZoneInfo("Europe/Rome"))
     out={"ticker":TICKER,"currency":"EUR","updated_at":datetime.now(timezone.utc).isoformat(),"updated_display":now.strftime("%d/%m/%Y %H:%M"),"data_source":"Yahoo Finance via yfinance; prezzi adjusted","records":records,"backtest":stats,"buy_hold":buyhold,"prediction":prediction,
-         "kamal5":{"rule":"BUY when close > previous 5-session high; SELL/exit when close < previous 5-session low; otherwise hold position","position":int(k5_position.iloc[-1]),"backtest_gross":stats["KAMAL5 breakout 5"],"backtest_net_5bps":stats["KAMAL5 breakout 5"]["net_5bps"]},
+         "kamal5":{"rule":"BUY when close > previous 5-session high; SELL/exit when close < previous 5-session low; otherwise hold position. No additional filters.","position":int(k5_position.iloc[-1]),"backtest_gross":stats["KAMAL5 breakout 5"],"backtest_net_5bps":stats["KAMAL5 breakout 5"]["net_5bps"],"standalone_robustness":robustness,"variants":{"5":stats["KAMAL5 breakout 5"],"10":stats["Breakout 10"],"20":stats["Donchian breakout 20"]}},
          "latest":{"date":df.index[-1].strftime("%Y-%m-%d"),"close":round(float(last.Close),4),"score":round(float(last.score),1),"decision":str(last.decision),"rsi14":round(float(last.rsi14),1) if pd.notna(last.rsi14) else None,"roc63":round(float(last.roc63),2) if pd.notna(last.roc63) else None,"roc126":round(float(last.roc126),2) if pd.notna(last.roc126) else None,"trend":int(last.trend_signal),"momentum":int(last.momentum_signal),"kama":int(last.kama_signal),"macd":int(last.macd_signal_flag),"breakout":int(last.breakout_signal),"kamal5":str(last.kamal5_signal)}}
     with open("iwmo_research.json","w",encoding="utf-8") as f: json.dump(out,f,ensure_ascii=False,separators=(",",":"),allow_nan=False)
     print(f"Dati: {len(records)} sedute, ultima {out['latest']['date']} close {out['latest']['close']} score {out['latest']['score']} {out['latest']['decision']}")
