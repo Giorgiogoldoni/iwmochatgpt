@@ -58,6 +58,9 @@ def main():
     macd=ema(c,12)-ema(c,26); signal=ema(macd,9)
     df["macd"]=macd; df["macd_signal"]=signal
     df["donchian_high"]=h.rolling(20).max().shift(1); df["donchian_low"]=l.rolling(20).min().shift(1)
+    df["kamal5_buy"]=c>h.shift(1).rolling(5).max()
+    df["kamal5_sell"]=c<l.shift(1).rolling(5).min()
+    df["kamal5_signal"]=np.where(df.kamal5_buy,"BUY",np.where(df.kamal5_sell,"SELL",""))
     df["trend_signal"]=((c>df.ma200)&(df.ma38>df.ma200)).astype(int)
     df["momentum_signal"]=((df.roc63>0)&(df.roc126>0)).astype(int)
     df["kama_signal"]=(df.kama_fast>df.kama_slow).astype(int)
@@ -88,11 +91,11 @@ def main():
             item[col.lower()]=None if pd.isna(val) or not np.isfinite(float(val)) else (round(float(val),4) if col!="Volume" else int(val))
         item["trend_signal"]=int(row.trend_signal); item["momentum_signal"]=int(row.momentum_signal)
         item["kama_signal"]=int(row.kama_signal); item["macd_signal_flag"]=int(row.macd_signal_flag)
-        item["breakout_signal"]=int(row.breakout_signal)
+        item["breakout_signal"]=int(row.breakout_signal); item["kamal5_signal"]=str(row.kamal5_signal)
         records.append(item)
     now=datetime.now(ZoneInfo("Europe/Rome"))
     out={"ticker":TICKER,"currency":"EUR","updated_at":datetime.now(timezone.utc).isoformat(),"updated_display":now.strftime("%d/%m/%Y %H:%M"),"data_source":"Yahoo Finance via yfinance; prezzi adjusted","records":records,"backtest":stats,"buy_hold":buyhold,
-         "latest":{"date":df.index[-1].strftime("%Y-%m-%d"),"close":round(float(last.Close),4),"score":round(float(last.score),1),"decision":str(last.decision),"rsi14":round(float(last.rsi14),1) if pd.notna(last.rsi14) else None,"roc63":round(float(last.roc63),2) if pd.notna(last.roc63) else None,"roc126":round(float(last.roc126),2) if pd.notna(last.roc126) else None,"trend":int(last.trend_signal),"momentum":int(last.momentum_signal),"kama":int(last.kama_signal),"macd":int(last.macd_signal_flag),"breakout":int(last.breakout_signal)}}
+         "latest":{"date":df.index[-1].strftime("%Y-%m-%d"),"close":round(float(last.Close),4),"score":round(float(last.score),1),"decision":str(last.decision),"rsi14":round(float(last.rsi14),1) if pd.notna(last.rsi14) else None,"roc63":round(float(last.roc63),2) if pd.notna(last.roc63) else None,"roc126":round(float(last.roc126),2) if pd.notna(last.roc126) else None,"trend":int(last.trend_signal),"momentum":int(last.momentum_signal),"kama":int(last.kama_signal),"macd":int(last.macd_signal_flag),"breakout":int(last.breakout_signal),"kamal5":str(last.kamal5_signal)}}
     with open("iwmo_research.json","w",encoding="utf-8") as f: json.dump(out,f,ensure_ascii=False,separators=(",",":"),allow_nan=False)
     print(f"Dati: {len(records)} sedute, ultima {out['latest']['date']} close {out['latest']['close']} score {out['latest']['score']} {out['latest']['decision']}")
 if __name__=="__main__": main()
