@@ -22,7 +22,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:3px
 </main><script>
 const $=s=>document.querySelector(s);let D=[],traces=[],groups={};
 function ema(a,p){let k=2/(p+1),o=Array(a.length).fill(null),v=null;for(let i=0;i<a.length;i++){if(a[i]==null)continue;v=v==null?a[i]:a[i]*k+v*(1-k);o[i]=v}return o}
-function t3(a,p=5,v=.7){let e1=ema(a,p),e2=ema(e1,p),e3=ema(e2,p),e4=ema(e3,p),e5=ema(e4,p),e6=ema(e5,p),c1=-v**3,c2=3*v*v+3*v**3,c3=-6*v*v-3*v-3*v**3,c4=1+3*v+3*v*v+v**3;return a.map((_,i)=>[e3[i],e4[i],e5[i],e6[i]].some(z=>z==null)?null:c1*e6[i]+c2*e5[i]+c3*e4[i]+c4*e3[i])}
+function t3(a,p=5,v=.7){let e1=ema(a,p),e2=ema(e1,p),e3=ema(e2,p),e4=ema(e3,p),e5=ema(e4,p),e6=ema(e5,p),c1=-(v**3),c2=3*v*v+3*v**3,c3=-6*v*v-3*v-3*v**3,c4=1+3*v+3*v*v+v**3;return a.map((_,i)=>[e3[i],e4[i],e5[i],e6[i]].some(z=>z==null)?null:c1*e6[i]+c2*e5[i]+c3*e4[i]+c4*e3[i])}
 function heikin(r){let o=[],c=[],h=[],l=[];r.forEach((z,i)=>{let cc=(z.open+z.high+z.low+z.close)/4,oo=i?(o[i-1]+c[i-1])/2:(z.open+z.close)/2;o.push(oo);c.push(cc);h.push(Math.max(z.high,oo,cc));l.push(Math.min(z.low,oo,cc))});let to=t3(o),tc=t3(c),th=t3(h),tl=t3(l);return {o:to,c:tc,h:th.map((v,i)=>[v,to[i],tc[i]].every(Number.isFinite)?Math.max(v,to[i],tc[i]):null),l:tl.map((v,i)=>[v,to[i],tc[i]].every(Number.isFinite)?Math.min(v,to[i],tc[i]):null)}}
 function line(x,y,name,color,dash='solid',axis='y'){return {type:'scatter',mode:'lines',x,y,name,yaxis:axis,line:{color,dash,width:1.5},connectgaps:false}}
 function add(k,t){groups[k]??=[];groups[k].push(traces.length);traces.push(t)}
