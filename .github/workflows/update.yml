@@ -1,6 +1,11 @@
 name: IWMO Research — aggiornamento dati e modelli
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'update_iwmo.py'
+      - '.github/workflows/update.yml'
   schedule:
     # GitHub cron UTC; gate locale per mantenere 11:00 e 23:00 Europe/Rome.
     - cron: '0 9,10,21,22 * * 1-5'
