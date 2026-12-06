@@ -45,6 +45,89 @@ def calc_stats(ret, position):
     sharpe=(strat.mean()*252/vol) if vol and np.isfinite(vol) else 0
     return {"cagr_pct":round(cagr,2),"max_drawdown_pct":round(float(dd),2),"sharpe":round(float(sharpe),2),"exposure_pct":round(float(position.mean()*100),1)}
 
+
+# Predictive layer: historical analogues, with strict as-of-date training.
+PRED_FEATURES = ["ret5","ret20","ret63","ret126","vol20","rsi14","kama_gap","ma_gap","donchian_pos"]
+
+def predictive_features(df):
+    c=df["Close"]
+    f=pd.DataFrame(index=df.index)
+    f["ret5"]=c.pct_change(5)
+    f["ret20"]=c.pct_change(20)
+    f["ret63"]=c.pct_change(63)
+    f["ret126"]=c.pct_change(126)
+    f["vol20"]=c.pct_change().rolling(20).std()*np.sqrt(252)
+    f["rsi14"]=df["rsi14"]/100.0
+    f["kama_gap"]=df["kama_fast"]/c-1
+    f["ma_gap"]=df["ma38"]/df["ma200"]-1
+    width=(df["donchian_high"]-df["donchian_low"]).replace(0,np.nan)
+    f["donchian_pos"]=(c-df["donchian_low"])/width
+    return f.replace([np.inf,-np.inf],np.nan)
+
+def analogue_forecast(X, target, asof, horizon, lookback=1260, neighbours=60):
+    # A training label is eligible only when its full forward horizon ended before asof.
+    end=asof-horizon
+    start=max(0,end-lookback)
+    ids=np.arange(start,end)
+    if len(ids)==0: return None
+    good=np.isfinite(X[ids]).all(axis=1)&np.isfinite(target[ids])
+    ids=ids[good]
+    if len(ids)<80 or not np.isfinite(X[asof]).all(): return None
+    train=X[ids]
+    mu=train.mean(axis=0); sd=train.std(axis=0)
+    sd=np.where(sd<1e-8,1.0,sd)
+    z=(train-mu)/sd
+    q=(X[asof]-mu)/sd
+    dist=np.sqrt(np.mean((z-q)**2,axis=1))
+    take=np.argsort(dist)[:min(neighbours,len(ids))]
+    chosen=ids[take]; d=dist[take]
+    weights=1.0/(d+0.15)
+    vals=target[chosen]
+    pred=float(np.average(vals,weights=weights))
+    prob=float(np.average((vals>0).astype(float),weights=weights))
+    return {"expected_return_pct":round(pred*100,2),"prob_positive_pct":round(prob*100,1),
+            "analogues":int(len(take)),"mean_analogue_distance":round(float(np.mean(d)),3),
+            "historical_mean_pct":round(float(np.mean(vals)*100),2)}
+
+def predictive_layer(df):
+    Xdf=predictive_features(df)
+    X=Xdf.to_numpy(dtype=float)
+    c=df["Close"].to_numpy(dtype=float)
+    horizons=[5,10,20]
+    targets={h:np.r_[c[h:]/c[:-h]-1,np.full(h,np.nan)] for h in horizons}
+    latest={}
+    for h in horizons:
+        latest[str(h)]=analogue_forecast(X,targets[h],len(df)-1,h)
+    # Weekly walk-forward evaluation. Every forecast is trained only on labels
+    # whose complete forward horizon was already observable on that date.
+    validation={}
+    first=max(756, int(len(df)*0.45))
+    for h in horizons:
+        obs=[]
+        for i in range(first,len(df)-h,5):
+            p=analogue_forecast(X,targets[h],i,h)
+            if p is None: continue
+            actual=float(targets[h][i])
+            obs.append((p,actual))
+        if obs:
+            probs=np.array([a[0]["prob_positive_pct"]/100 for a in obs])
+            actuals=np.array([a[1] for a in obs])
+            predicted=np.array([a[0]["expected_return_pct"]/100 for a in obs])
+            validation[str(h)]={"observations":len(obs),
+                "direction_accuracy_pct":round(float(np.mean((probs>=0.5)==(actuals>0))*100),1),
+                "brier_score":round(float(np.mean((probs-(actuals>0).astype(float))**2)),4),
+                "forecast_actual_corr":round(float(np.corrcoef(predicted,actuals)[0,1]),3) if len(obs)>2 and np.std(predicted)>0 and np.std(actuals)>0 else None,
+                "mean_realized_pct":round(float(np.mean(actuals)*100),2),
+                "mean_realized_when_prob_ge_55_pct":round(float(np.mean(actuals[probs>=.55])*100),2) if np.any(probs>=.55) else None,
+                "positive_rate_pct":round(float(np.mean(actuals>0)*100),1)}
+        else:
+            validation[str(h)]={"observations":0}
+    return {"method":"K-nearest historical analogues; features standardized on eligible past sample; inverse-distance weighting",
+            "horizons_sessions":horizons,"validation_sampling":"weekly; expanding/rolling as-of-date; 1260-session maximum training window",
+            "latest":{"as_of":df.index[-1].strftime("%Y-%m-%d"),"horizons":latest},
+            "validation":validation}
+
+
 def main():
     df=yf.download(TICKER,start="2014-01-01",interval="1d",auto_adjust=True,progress=False)
     if df.empty: raise RuntimeError("Yahoo Finance non ha restituito dati.")
@@ -98,7 +181,7 @@ def main():
         item["breakout_signal"]=int(row.breakout_signal); item["kamal5_signal"]=str(row.kamal5_signal)
         records.append(item)
     now=datetime.now(ZoneInfo("Europe/Rome"))
-    out={"ticker":TICKER,"currency":"EUR","updated_at":datetime.now(timezone.utc).isoformat(),"updated_display":now.strftime("%d/%m/%Y %H:%M"),"data_source":"Yahoo Finance via yfinance; prezzi adjusted","records":records,"backtest":stats,"buy_hold":buyhold,
+    out={"ticker":TICKER,"currency":"EUR","updated_at":datetime.now(timezone.utc).isoformat(),"updated_display":now.strftime("%d/%m/%Y %H:%M"),"data_source":"Yahoo Finance via yfinance; prezzi adjusted","records":records,"backtest":stats,"buy_hold":buyhold,"prediction":prediction,
          "latest":{"date":df.index[-1].strftime("%Y-%m-%d"),"close":round(float(last.Close),4),"score":round(float(last.score),1),"decision":str(last.decision),"rsi14":round(float(last.rsi14),1) if pd.notna(last.rsi14) else None,"roc63":round(float(last.roc63),2) if pd.notna(last.roc63) else None,"roc126":round(float(last.roc126),2) if pd.notna(last.roc126) else None,"trend":int(last.trend_signal),"momentum":int(last.momentum_signal),"kama":int(last.kama_signal),"macd":int(last.macd_signal_flag),"breakout":int(last.breakout_signal),"kamal5":str(last.kamal5_signal)}}
     with open("iwmo_research.json","w",encoding="utf-8") as f: json.dump(out,f,ensure_ascii=False,separators=(",",":"),allow_nan=False)
     print(f"Dati: {len(records)} sedute, ultima {out['latest']['date']} close {out['latest']['close']} score {out['latest']['score']} {out['latest']['decision']}")
