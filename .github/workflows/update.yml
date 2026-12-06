@@ -1,8 +1,5 @@
 name: IWMO Research — aggiornamento dati e modelli
 on:
-  push:
-    paths:
-      - 'update_iwmo.py'
   workflow_dispatch:
   schedule:
     # GitHub cron UTC; gate locale per mantenere 11:00 e 23:00 Europe/Rome.
@@ -24,7 +21,7 @@ jobs:
         id: gate
         run: |
           HOUR=$(TZ=Europe/Rome date +%H)
-          if [ "$HOUR" = "11" ] || [ "$HOUR" = "23" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "push" ]; then
+          if [ "$HOUR" = "11" ] || [ "$HOUR" = "23" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
