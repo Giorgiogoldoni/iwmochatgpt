@@ -26,7 +26,7 @@ jobs:
         id: gate
         run: |
           HOUR=$(TZ=Europe/Rome date +%H)
-          if [ "$HOUR" = "11" ] || [ "$HOUR" = "23" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "$HOUR" = "11" ] || [ "$HOUR" = "23" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "push" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
