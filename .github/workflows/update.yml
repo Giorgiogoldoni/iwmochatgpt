@@ -7,6 +7,9 @@ on:
   schedule:
     # GitHub cron UTC; gate locale per mantenere 11:00 e 23:00 Europe/Rome.
     - cron: '0 9,10,21,22 * * 1-5'
+concurrency:
+  group: iwmo-research-update
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
