@@ -28,6 +28,25 @@ def kama(close, er_period=10, fast=2, slow=30):
         out[i]=prev
     return pd.Series(out,index=close.index)
 
+def t3(series, period=5, volume_factor=0.7):
+    e1=ema(series,period); e2=ema(e1,period); e3=ema(e2,period)
+    e4=ema(e3,period); e5=ema(e4,period); e6=ema(e5,period)
+    v=volume_factor
+    c1=-(v**3); c2=3*v*v+3*v**3
+    c3=-6*v*v-3*v-3*v**3; c4=1+3*v+3*v*v+v**3
+    return c1*e6+c2*e5+c3*e4+c4*e3
+
+def heikin_ashi_t3(data, period=5, volume_factor=0.7):
+    ha_close=(data["Open"]+data["High"]+data["Low"]+data["Close"])/4
+    ha_open=pd.Series(index=data.index,dtype=float)
+    ha_open.iloc[0]=(data["Open"].iloc[0]+data["Close"].iloc[0])/2
+    for i in range(1,len(data)):
+        ha_open.iloc[i]=(ha_open.iloc[i-1]+ha_close.iloc[i-1])/2
+    ha_high=pd.concat([data["High"],ha_open,ha_close],axis=1).max(axis=1)
+    ha_low=pd.concat([data["Low"],ha_open,ha_close],axis=1).min(axis=1)
+    return {k:t3(v,period,volume_factor) for k,v in
+            {"open":ha_open,"high":ha_high,"low":ha_low,"close":ha_close}.items()}
+
 def rsi(close,n=14):
     d=close.diff(); gain=d.clip(lower=0); loss=-d.clip(upper=0)
     ag=gain.ewm(alpha=1/n,min_periods=n,adjust=False).mean()
@@ -180,6 +199,13 @@ def main():
     df["decision"]=np.select(conditions,choices,default="VENDI")
     df.loc[~valid,"decision"]="N/D"
     # Conservative long-only backtests. Signals formed at close, applied from next session.
+    # Stand-alone Heikin Ashi T3: T3(5, 0.7) applied separately to HA OHLC.
+    # Bullish T3 candle (HA-T3 close > HA-T3 open) = long; bearish = flat.
+    # Signal at close, position applied from following session; no other filters.
+    ha_t3=heikin_ashi_t3(df,5,0.7)
+    for key,value in ha_t3.items(): df["ha_t3_"+key]=value
+    ha_t3_valid=df[["ha_t3_open","ha_t3_close"]].notna().all(axis=1)
+    ha_t3_position=(df["ha_t3_close"]>df["ha_t3_open"]).astype(float).where(ha_t3_valid,0.0)
     ret=c.pct_change()
     # Stand-alone Donchian-style breakout systems: no trend/KAMA/score filters.
     # A close breakout is acted on from the next session; state persists until
@@ -210,6 +236,19 @@ def main():
       "Composite score >=60":(df.score>=60).astype(float)
     }
     stats={name:calc_stats(ret,pos) for name,pos in positions.items()}
+    ha_t3_gross=calc_stats(ret,ha_t3_position)
+    ha_t3_costs={str(bps):calc_stats(ret,ha_t3_position,cost_bps=bps) for bps in [0,5,10,20]}
+    stats["Heikin Ashi T3 (standalone)"]=ha_t3_gross
+    stats["Heikin Ashi T3 (net 5 bps)"]=ha_t3_costs["5"]
+    ha_split=int(len(df)*0.70)
+    ha_t3_robustness={
+      "split_date":df.index[ha_split].strftime("%Y-%m-%d"),
+      "first_70pct":calc_stats(ret.iloc[:ha_split],ha_t3_position.iloc[:ha_split],cost_bps=5),
+      "last_30pct":calc_stats(ret.iloc[ha_split:],ha_t3_position.iloc[ha_split:],cost_bps=5),
+      "cost_sensitivity_0_5_10_20_bps_per_execution":ha_t3_costs,
+      "rule":"Long when Heikin Ashi T3 candle is bullish (T3 close > T3 open); flat when bearish. T3 period=5, volume factor=0.7. No filters.",
+      "execution":"Signal at close; position and transaction cost applied from next session."
+    }
     # Friction sensitivity, charged per entry and exit execution.
     cost_sensitivity={str(bps):calc_stats(ret,k5_position,cost_bps=bps) for bps in [0,5,10,20]}
     stats["KAMAL5 breakout 5"]["net_5bps"] = cost_sensitivity["5"]
@@ -245,6 +284,7 @@ def main():
     now=datetime.now(ZoneInfo("Europe/Rome"))
     out={"ticker":TICKER,"currency":"EUR","updated_at":datetime.now(timezone.utc).isoformat(),"updated_display":now.strftime("%d/%m/%Y %H:%M"),"data_source":"Yahoo Finance via yfinance; prezzi adjusted","records":records,"backtest":stats,"buy_hold":buyhold,"prediction":prediction,
          "kamal5":{"rule":"BUY when close > previous 5-session high; SELL/exit when close < previous 5-session low; otherwise hold position. No additional filters.","position":int(k5_position.iloc[-1]),"backtest_gross":stats["KAMAL5 breakout 5"],"backtest_net_5bps":stats["KAMAL5 breakout 5"]["net_5bps"],"standalone_robustness":robustness,"variants":{"5":stats["KAMAL5 breakout 5"],"10":stats["Breakout 10"],"20":stats["Donchian breakout 20"]}},
+         "heikin_ashi_t3":{"rule":"Long when Heikin Ashi T3 candle is bullish (T3 close > T3 open); flat when bearish. T3 period=5, volume factor=0.7. No filters.","position":int(ha_t3_position.iloc[-1]),"current_candle":"BULLISH" if ha_t3_position.iloc[-1] else "BEARISH","backtest_gross":ha_t3_gross,"backtest_net_5bps":ha_t3_costs["5"],"standalone_robustness":ha_t3_robustness,"cost_sensitivity":ha_t3_costs},
          "latest":{"date":df.index[-1].strftime("%Y-%m-%d"),"close":round(float(last.Close),4),"score":round(float(last.score),1),"decision":str(last.decision),"rsi14":round(float(last.rsi14),1) if pd.notna(last.rsi14) else None,"roc63":round(float(last.roc63),2) if pd.notna(last.roc63) else None,"roc126":round(float(last.roc126),2) if pd.notna(last.roc126) else None,"trend":int(last.trend_signal),"momentum":int(last.momentum_signal),"kama":int(last.kama_signal),"macd":int(last.macd_signal_flag),"breakout":int(last.breakout_signal),"kamal5":str(last.kamal5_signal)}}
     with open("iwmo_research.json","w",encoding="utf-8") as f: json.dump(out,f,ensure_ascii=False,separators=(",",":"),allow_nan=False)
     print(f"Dati: {len(records)} sedute, ultima {out['latest']['date']} close {out['latest']['close']} score {out['latest']['score']} {out['latest']['decision']}")
