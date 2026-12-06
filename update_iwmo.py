@@ -109,21 +109,35 @@ def predictive_layer(df):
             p=analogue_forecast(X,targets[h],i,h)
             if p is None: continue
             actual=float(targets[h][i])
-            obs.append((p,actual))
+            row=df.iloc[i]
+            momentum_call=bool(row["roc63"]>0 and row["roc126"]>0)
+            trend_call=bool(row["Close"]>row["ma200"] and row["ma38"]>row["ma200"])
+            obs.append((p,actual,momentum_call,trend_call))
         if obs:
             probs=np.array([a[0]["prob_positive_pct"]/100 for a in obs])
             actuals=np.array([a[1] for a in obs])
             predicted=np.array([a[0]["expected_return_pct"]/100 for a in obs])
+            positive=(actuals>0)
+            direction=float(np.mean((probs>=0.5)==positive)*100)
+            base=float(np.mean(positive)*100)
+            mom_acc=float(np.mean(np.array([a[2] for a in obs])==positive)*100)
+            trend_acc=float(np.mean(np.array([a[3] for a in obs])==positive)*100)
             validation[str(h)]={"observations":len(obs),
-                "direction_accuracy_pct":round(float(np.mean((probs>=0.5)==(actuals>0))*100),1),
-                "brier_score":round(float(np.mean((probs-(actuals>0).astype(float))**2)),4),
+                "direction_accuracy_pct":round(direction,1),
+                "always_positive_baseline_pct":round(base,1),
+                "momentum_baseline_accuracy_pct":round(mom_acc,1),
+                "trend_baseline_accuracy_pct":round(trend_acc,1),
+                "beats_always_positive_baseline":bool(direction>base),
+                "brier_score":round(float(np.mean((probs-positive.astype(float))**2)),4),
                 "forecast_actual_corr":round(float(np.corrcoef(predicted,actuals)[0,1]),3) if len(obs)>2 and np.std(predicted)>0 and np.std(actuals)>0 else None,
                 "mean_realized_pct":round(float(np.mean(actuals)*100),2),
                 "mean_realized_when_prob_ge_55_pct":round(float(np.mean(actuals[probs>=.55])*100),2) if np.any(probs>=.55) else None,
-                "positive_rate_pct":round(float(np.mean(actuals>0)*100),1)}
+                "positive_rate_pct":round(base,1)}
         else:
             validation[str(h)]={"observations":0}
-    return {"method":"K-nearest historical analogues; features standardized on eligible past sample; inverse-distance weighting",
+    beats=sum(1 for z in validation.values() if z.get("beats_always_positive_baseline"))
+    status="VALIDAZIONE_INIZIALE_POSITIVA" if beats>=2 else "NON_VALIDATO"
+    return {"status":status,"method":"K-nearest historical analogues; features standardized on eligible past sample; inverse-distance weighting",
             "horizons_sessions":horizons,"validation_sampling":"weekly; expanding/rolling as-of-date; 1260-session maximum training window",
             "latest":{"as_of":df.index[-1].strftime("%Y-%m-%d"),"horizons":latest},
             "validation":validation}
