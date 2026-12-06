@@ -169,6 +169,7 @@ def main():
     stats={name:calc_stats(ret,pos) for name,pos in positions.items()}
     buyhold=calc_stats(ret,pd.Series(1.0,index=df.index))
     last=df.iloc[-1]
+    prediction=predictive_layer(df)
     cols=["Open","High","Low","Close","Volume","ma38","ma200","kama10","kama_fast","kama_slow","roc63","roc126","rsi14","macd","macd_signal","donchian_high","donchian_low","score","decision"]
     records=[]
     for ix,row in df.iterrows():
