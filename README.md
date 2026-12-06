@@ -14,7 +14,7 @@ Repository indipendente per analisi tecnica e modelli di segnalazione su iShares
 3. KAMA fast/slow.
 4. MACD 12/26/9.
 5. Breakout Donchian 20.
-6. **KAMAL5 breakout stateful**: entra quando la chiusura supera il massimo delle 5 sedute precedenti; esce quando scende sotto il minimo delle 5 sedute precedenti; mantiene la posizione tra i due eventi. Segnali alla chiusura, esecuzione dalla seduta successiva. Backtest lordo e sensibilità netta con 5 bps per ciascun eseguito.
+6. **KAMAL5 breakout stateful**: entra quando la chiusura supera il massimo delle 5 sedute precedenti; esce quando scende sotto il minimo delle 5 sedute precedenti; mantiene la posizione tra i due eventi. Segnali alla chiusura, esecuzione dalla seduta successiva. Backtest autonomo senza filtri, esecuzione dalla seduta successiva, confronto non ottimizzato con breakout 10/20 sedute e sensibilità costi 0/5/10/20 bps per eseguito; include split cronologico 70/30.
 7. Score composito (pesi: trend 30%, momentum 25%, KAMA 20%, MACD 15%, RSI sopra 50 10%).
 8. **Modello predittivo KNN analogico**: stima rendimento atteso e probabilità positiva a 5, 10 e 20 sedute usando analogie storiche vicine, con pesi inversi alla distanza. Le variabili includono momentum su più finestre, volatilità, RSI, distanza dalla KAMA, struttura MA38/MA200 e posizione nel canale Donchian.
 
