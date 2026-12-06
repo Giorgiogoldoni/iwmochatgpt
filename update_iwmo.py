@@ -35,15 +35,20 @@ def rsi(close,n=14):
     rs=ag/al.replace(0,np.nan)
     return 100-100/(1+rs)
 
-def calc_stats(ret, position):
-    strat=ret.fillna(0)*position.shift(1).fillna(0)
+def calc_stats(ret, position, cost_bps=0):
+    held=position.shift(1).fillna(0)
+    turnover=position.diff().abs().fillna(position.iloc[0] if len(position) else 0).shift(1).fillna(0)
+    strat=ret.fillna(0)*held-turnover*(cost_bps/10000)
     eq=(1+strat).cumprod()
     years=max(len(strat)/252,0.1)
     cagr=(eq.iloc[-1]**(1/years)-1)*100 if eq.iloc[-1]>0 else -100
     dd=(eq/eq.cummax()-1).min()*100
     vol=strat.std()*np.sqrt(252)
     sharpe=(strat.mean()*252/vol) if vol and np.isfinite(vol) else 0
-    return {"cagr_pct":round(cagr,2),"max_drawdown_pct":round(float(dd),2),"sharpe":round(float(sharpe),2),"exposure_pct":round(float(position.mean()*100),1)}
+    entries=int(((position.diff().fillna(position.iloc[0] if len(position) else 0)>0)).sum())
+    exits=int(((position.diff().fillna(0)<0)).sum())
+    return {"cagr_pct":round(cagr,2),"max_drawdown_pct":round(float(dd),2),"sharpe":round(float(sharpe),2),"exposure_pct":round(float(position.mean()*100),1),
+            "entries":entries,"exits":exits,"round_trip_trades":min(entries,exits),"cost_bps_per_trade":cost_bps}
 
 
 # Predictive layer: historical analogues, with strict as-of-date training.
@@ -176,13 +181,26 @@ def main():
     df.loc[~valid,"decision"]="N/D"
     # Conservative long-only backtests. Signals formed at close, applied from next session.
     ret=c.pct_change()
+    # KAMAL5: enter on close above the previous five-session high; exit
+    # on close below the previous five-session low. Hold between events.
+    # Signals are formed at close and applied from the following session.
+    k5_events=np.where(df.kamal5_buy,1,np.where(df.kamal5_sell,-1,0))
+    k5_state=[]; state=0
+    for event in k5_events:
+        if event==1: state=1
+        elif event==-1: state=0
+        k5_state.append(float(state))
+    k5_position=pd.Series(k5_state,index=df.index)
     positions={
       "Trend MA38/200":df.trend_signal.astype(float),
       "Momentum ROC63/126":df.momentum_signal.astype(float),
       "KAMA Fast/Slow":df.kama_signal.astype(float),
+      "KAMAL5 breakout 5":k5_position,
       "Composite score >=60":(df.score>=60).astype(float)
     }
     stats={name:calc_stats(ret,pos) for name,pos in positions.items()}
+    # Sensitivity to realistic friction: 5 bps on each entry/exit execution.
+    stats["KAMAL5 breakout 5"]["net_5bps"] = calc_stats(ret,k5_position,cost_bps=5)
     buyhold=calc_stats(ret,pd.Series(1.0,index=df.index))
     last=df.iloc[-1]
     prediction=predictive_layer(df)
@@ -204,6 +222,7 @@ def main():
         records.append(item)
     now=datetime.now(ZoneInfo("Europe/Rome"))
     out={"ticker":TICKER,"currency":"EUR","updated_at":datetime.now(timezone.utc).isoformat(),"updated_display":now.strftime("%d/%m/%Y %H:%M"),"data_source":"Yahoo Finance via yfinance; prezzi adjusted","records":records,"backtest":stats,"buy_hold":buyhold,"prediction":prediction,
+         "kamal5":{"rule":"BUY when close > previous 5-session high; SELL/exit when close < previous 5-session low; otherwise hold position","position":int(k5_position.iloc[-1]),"backtest_gross":stats["KAMAL5 breakout 5"],"backtest_net_5bps":stats["KAMAL5 breakout 5"]["net_5bps"]},
          "latest":{"date":df.index[-1].strftime("%Y-%m-%d"),"close":round(float(last.Close),4),"score":round(float(last.score),1),"decision":str(last.decision),"rsi14":round(float(last.rsi14),1) if pd.notna(last.rsi14) else None,"roc63":round(float(last.roc63),2) if pd.notna(last.roc63) else None,"roc126":round(float(last.roc126),2) if pd.notna(last.roc126) else None,"trend":int(last.trend_signal),"momentum":int(last.momentum_signal),"kama":int(last.kama_signal),"macd":int(last.macd_signal_flag),"breakout":int(last.breakout_signal),"kamal5":str(last.kamal5_signal)}}
     with open("iwmo_research.json","w",encoding="utf-8") as f: json.dump(out,f,ensure_ascii=False,separators=(",",":"),allow_nan=False)
     print(f"Dati: {len(records)} sedute, ultima {out['latest']['date']} close {out['latest']['close']} score {out['latest']['score']} {out['latest']['decision']}")
