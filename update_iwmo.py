@@ -128,7 +128,7 @@ def predictive_layer(df):
                 "momentum_baseline_accuracy_pct":round(mom_acc,1),
                 "trend_baseline_accuracy_pct":round(trend_acc,1),
                 "beats_always_positive_baseline":bool(direction>base),
-                "brier_score":round(float(np.mean((probs-positive.astype(float))**2)),4),
+                "brier_score":round(float(np.mean((probs-positive.astype(float))**2)),4),\n                "base_rate_brier_score":round((base/100)*(1-base/100),4),
                 "forecast_actual_corr":round(float(np.corrcoef(predicted,actuals)[0,1]),3) if len(obs)>2 and np.std(predicted)>0 and np.std(actuals)>0 else None,
                 "mean_realized_pct":round(float(np.mean(actuals)*100),2),
                 "mean_realized_when_prob_ge_55_pct":round(float(np.mean(actuals[probs>=.55])*100),2) if np.any(probs>=.55) else None,
