@@ -50,6 +50,7 @@ def main():
     if df.empty: raise RuntimeError("Yahoo Finance non ha restituito dati.")
     if isinstance(df.columns,pd.MultiIndex): df.columns=df.columns.get_level_values(0)
     df=df[["Open","High","Low","Close","Volume"]].dropna(subset=["Open","High","Low","Close"])
+    df["Volume"]=df["Volume"].fillna(0)
     c=df.Close; h=df.High; l=df.Low
     df["ma38"]=c.rolling(38).mean(); df["ma200"]=c.rolling(200).mean()
     df["kama10"]=kama(c,10,2,30); df["kama_fast"]=kama(c,10,2,5); df["kama_slow"]=kama(c,10,2,30)
@@ -68,9 +69,12 @@ def main():
     df["breakout_signal"]=(c>df.donchian_high).astype(int)
     # Score 0-100; RSI contributes a neutral zone around 50, not an overbought sell trigger.
     df["score"]=100*(.30*df.trend_signal+.25*df.momentum_signal+.20*df.kama_signal+.15*df.macd_signal_flag+.10*(df.rsi14>50).astype(int))
+    valid=df[["ma200","roc63","roc126","kama_fast","kama_slow","rsi14","macd","macd_signal"]].notna().all(axis=1)
+    df.loc[~valid,"score"]=np.nan
     conditions=[df.score>=75,df.score>=60,df.score>=45,df.score>=30]
     choices=["BUY","ACCUMULA","MANTIENI","RIDUCI"]
     df["decision"]=np.select(conditions,choices,default="VENDI")
+    df.loc[~valid,"decision"]="N/D"
     # Conservative long-only backtests. Signals formed at close, applied from next session.
     ret=c.pct_change()
     positions={
